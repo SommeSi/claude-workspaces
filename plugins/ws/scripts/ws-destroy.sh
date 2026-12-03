@@ -158,7 +158,7 @@ slot = os.environ['SLOT']
 _KEY = re.compile(r'^[A-Z][A-Z0-9_]*$')
 
 def is_db_url_key(k):
-    return bool(_KEY.match(k)) and 'DATABASE' in k and k.endswith('_URL')
+    return bool(_KEY.match(k)) and 'DATABASE' in k and re.search(r'_URL(_|$)', k) is not None
 
 seen = set()
 for fname in ('.env.local', '.env'):

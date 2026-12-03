@@ -102,7 +102,7 @@ LOCAL_HOSTS = {'localhost', '127.0.0.1', '::1', 'host.docker.internal', ''}
 _KEY_SHAPE = re.compile(r'^[A-Z][A-Z0-9_]*$')
 
 def is_db_url_key(key):
-    return bool(_KEY_SHAPE.match(key)) and 'DATABASE' in key and key.endswith('_URL')
+    return bool(_KEY_SHAPE.match(key)) and 'DATABASE' in key and re.search(r'_URL(_|$)', key) is not None
 
 def needs_suffix_url(url):
     """Return (current_db_name, expected_db_name) if URL points to a local

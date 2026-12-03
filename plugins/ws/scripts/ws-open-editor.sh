@@ -65,6 +65,8 @@ for pane in panes:
     cmd, name = pane.get('cmd'), pane.get('repo') or pane.get('cwd') or '.'
     if not cmd:
         continue  # plain terminal pane: VS Code always has one
+    if name != '.' and not os.path.isdir(os.path.join(ws_path, name)):
+        continue  # optional repo left out of this workspace
     repo = repo_for(name)
     port = str(repo.get('port') or '') if repo else ''
     cmd = cmd.replace('$PORT', port).replace('$SLOT', slot).replace('$BRANCH', branch)

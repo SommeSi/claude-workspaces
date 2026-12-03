@@ -316,11 +316,13 @@ for r in repos:
     # Copy .env* files ONLY from this repo's own origin (not project_root).
     # Copying from project_root too used to cross-pollute (e.g. front received
     # back's .env.local), forcing a manual rm afterwards.
+    # The origin's env_file (see below) seeds .env.local instead of being copied as-is.
+    env_file = r.get('env_file')
     if os.path.isdir(origin_path):
         for f in sorted(os.listdir(origin_path)):
             if f.startswith('.env') and 'production' not in f.lower():
                 src = os.path.join(origin_path, f)
-                dst = os.path.join(repo_path, f)
+                dst = os.path.join(repo_path, '.env.local' if f == env_file else f)
                 if os.path.isfile(src) and not os.path.isfile(dst):
                     shutil.copy2(src, dst)
 
@@ -405,6 +407,14 @@ for r in repos:
         f.write(content)
 
     print(f'  ✓ {repo_name}/.env.local (port {port})')
+
+    # Apps that only read another file (e.g. `.env`) get a symlink to .env.local,
+    # so every other script keeps reading and rewriting the one real file.
+    if env_file and env_file != '.env.local':
+        link = os.path.join(repo_path, env_file)
+        if not os.path.lexists(link):
+            os.symlink('.env.local', link)
+            print(f'  ✓ {repo_name}/{env_file} → .env.local')
 
     # Copy scripts/db/.env from origin if present (holds STAGING/PROD credentials
     # used by pull_db.sh etc. — must NOT be clobbered with .env.local content).
