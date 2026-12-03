@@ -151,7 +151,7 @@ def _tlog(repo_name, msg):
 _KEY_SHAPE = re.compile(r'^[A-Z][A-Z0-9_]*$')
 
 def is_db_url_key(key: str) -> bool:
-    return bool(_KEY_SHAPE.match(key)) and 'DATABASE' in key and key.endswith('_URL')
+    return bool(_KEY_SHAPE.match(key)) and 'DATABASE' in key and re.search(r'_URL(_|$)', key) is not None
 
 def isolate_db_name(name: str, slot: int) -> str:
     suffix = f'_w{slot}'
@@ -277,7 +277,7 @@ def write_db_name_envs(env_file: str, slot: int) -> list:
     kv = {}
     for url_key, url_val in read_db_urls(env_file).items():
         name = db_name_from_url(url_val)
-        if name.endswith(suffix):
+        if name.endswith(suffix) and url_key.endswith('_URL'):
             kv[url_key[: -len('_URL')] + '_NAME'] = name
     if not kv:
         return []

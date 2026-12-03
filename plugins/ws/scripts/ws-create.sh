@@ -61,6 +61,15 @@ export WS_INCLUDE="${WS_INCLUDE:-}"
 CONFIG="$PROJECT_ROOT/.claude-workspaces.json"
 [ -f "$CONFIG" ] || { echo "❌ No .claude-workspaces.json at $PROJECT_ROOT" >&2; exit 1; }
 
+# A slot held by another workspace shares its ports and _w<slot> DBs: refuse.
+TAKEN=$(SLOT="$SLOT" WS_PATH="$WS_PATH" python3 -c "
+import json, os
+try: w = json.load(open(os.path.expanduser('~/.claude-workspaces/registry.json')))['workspaces'].get(os.environ['SLOT'])
+except (OSError, ValueError, KeyError): w = None
+if w and w.get('workspace_path', '').rstrip('/') != os.environ['WS_PATH'].rstrip('/'): print(w.get('slug', '?'))
+")
+[ -z "$TAKEN" ] || { echo "❌ Slot $SLOT is already used by workspace '$TAKEN'" >&2; exit 1; }
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # --- Timing helper ---

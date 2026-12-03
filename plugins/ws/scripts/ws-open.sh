@@ -92,6 +92,9 @@ def resolve_cwd(repo):
         return ws_path
     return os.path.join(ws_path, repo)
 
+# Optional repos left out of this workspace: no pane for them.
+panes = [p for p in panes if os.path.isdir(resolve_cwd(p['repo']))]
+
 # Resolve command variables
 def resolve_cmd(cmd, repo_name):
     if not cmd:
