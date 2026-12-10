@@ -24,7 +24,7 @@ If the block above shows a literal `!`-command instead of JSON, injection is uns
 
 The preflight used the directory Claude runs in: that is only a default. Match the user's request against **repo names and project folder names**: `config.repos[].name` and the last folder of `git_root` for the current project, `repos` and the last folder of `root` for each entry of `other_projects`. A feature living inside a repo's code (an `arthur/` folder in a backend, say) is not a match.
 
-- The request names repos or a project that only one `other_projects` entry has (e.g. "workspace arthur core agent" → `arthur`, `sommesi-core`, `sommesi-agent`) → re-run the preflight once on that root and use its output for every later step:
+- The request names repos or a project that only one `other_projects` entry has (e.g. "workspace arthur core hub" → `arthur`, `sommesi-core`, `agent-hub`) → re-run the preflight once on that root and use its output for every later step:
   `/bin/bash "${CLAUDE_PLUGIN_ROOT}/scripts/ws-preflight.sh" "<root>"`
 - It names repos of several projects, or a project absent from both lists → ask which project before Step 2 (the folder path is enough).
 - It names none → keep the current project.
