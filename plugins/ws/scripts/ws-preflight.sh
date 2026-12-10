@@ -90,6 +90,18 @@ if os.path.isfile(reg_path):
 else:
     registry = {"workspaces": {}, "next_slot": 1}
 
+# Other configured projects, so the skill can pick the one the request names
+# ("workspace arthur core agent") instead of the directory Claude runs in.
+# ponytail: only projects with a workspace in the registry; keep a list of known roots if one is missed.
+other_projects = []
+roots = {w.get('project_root') for w in registry.get('workspaces', {}).values()} - {project_root, None}
+for root in sorted(roots):
+    try:
+        with open(os.path.join(root, '.claude-workspaces.json')) as f:
+            other_projects.append({"root": root, "repos": [r['name'] for r in json.load(f).get('repos', [])]})
+    except (OSError, ValueError, KeyError, TypeError):
+        continue
+
 # Find first free slot
 used = set(int(k) for k in registry.get('workspaces', {}).keys())
 slot = 1
@@ -138,6 +150,8 @@ result = {
 }
 if missing_origins:
     result["missing_origins"] = missing_origins
+if other_projects:
+    result["other_projects"] = other_projects
 # Client mails from the local cache (warmed in the background at session start): no Gmail turn.
 mails = mail_cached(project_root) if config.get('mail') else None
 if mails:

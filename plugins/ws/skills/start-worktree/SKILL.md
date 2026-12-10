@@ -20,8 +20,16 @@ The preflight ran when this skill loaded (current git root). Output:
 
 If the block above shows a literal `!`-command instead of JSON, injection is unsupported: run the command yourself (one Bash call).
 
-**Do NOT re-run it** — unless the user targets another project than the current directory, then run once:
-`/bin/bash "${CLAUDE_PLUGIN_ROOT}/scripts/ws-preflight.sh" "<project_root>"`
+### Pick the project from the request (before anything else)
+
+The preflight used the directory Claude runs in: that is only a default. Match the user's request against **repo names and project folder names**: `config.repos[].name` and the last folder of `git_root` for the current project, `repos` and the last folder of `root` for each entry of `other_projects`. A feature living inside a repo's code (an `arthur/` folder in a backend, say) is not a match.
+
+- The request names repos or a project that only one `other_projects` entry has (e.g. "workspace arthur core agent" → `arthur`, `sommesi-core`, `sommesi-agent`) → re-run the preflight once on that root and use its output for every later step:
+  `/bin/bash "${CLAUDE_PLUGIN_ROOT}/scripts/ws-preflight.sh" "<root>"`
+- It names repos of several projects, or a project absent from both lists → ask which project before Step 2 (the folder path is enough).
+- It names none → keep the current project.
+
+Otherwise **do NOT re-run** the preflight.
 
 ### If the output contains `"error": "not_a_git_repo"`
 
@@ -113,6 +121,7 @@ Show a clear summary. Example:
 ```
 Ready to create workspace:
 
+  Project:   /Users/you/code/my-app
   Branch:    feat/polo/export-csv
   Slug:      feat-polo-export-csv
   Slot:      w3
