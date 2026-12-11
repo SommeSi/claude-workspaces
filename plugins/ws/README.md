@@ -186,15 +186,13 @@ Native `.claude/rules/*.md` load on their `paths:`, so only once Claude opens a 
 ### Session reminders (automatic)
 
 At every session start, the `SessionStart` hook (`scripts/ws-session-nag.py`) lists, for the session's GitHub org/repos:
-- **PRs assigned to you** (as reviewer/merger) still open — merge them before opening new ones;
-- **your PRs without an assignee other than you** — every PR must be assigned to a reviewer (the repos' `pr-assignee` check turns red otherwise, as a signal, never blocking);
 - **your pending post-deploy actions** — PRs declare manual steps in a `## Déploiement` section (`### Avant` / `### Après`; code actions are migration-jobs that run by themselves); the repos' GitHub Action turns it into a `post-deploy` issue (one box per action and environment) and the `deploy-prerequisites` check turns red on the deploy PR while an "Avant" box is unticked (a signal, never blocking);
 - **client promises made by mail and due today** — the `mail` skill records each commitment of a draft ("je reviens vers vous jeudi", an evolution) in `~/.claude-workspaces/mail-promises.jsonl` (`scripts/ws-mail-promises.py`); a later reply in the same thread settles them;
 - **Mintlify pages waiting to be published** — a hook can't call the Mintlify connector, so `scripts/ws-mintlify-drafts.py` (PostToolUse on its `status` / `publish`) caches what Claude last saw in `~/.claude-workspaces/cache/mintlify-drafts.json`; when that count is over a day old, Claude is asked to call `status` once to refresh it. Tests: `python3 -m unittest scripts/test_ws_mintlify_drafts.py`.
 
 Finishing a workspace also refreshes docs: list them under `docs` in `.claude-workspaces.json` (`name`, `paths` as `<repo>/<prefix>`, `instructions`); when the branch's PR touched one of those paths, `/workspace:finish` follows the instructions before the teardown.
 
-It reads a cache refreshed in the background, so it adds no latency. `scripts/ws-reviewer.py` picks the least-loaded reviewer (open PRs assigned across the org; candidates = `reviewers` in the config, else recent PR authors), minus `reviewers_exclude` (project config or `~/.claude-workspaces/config.json`) — `/git-pr` uses it to assign every new PR.
+It reads a cache refreshed in the background, so it adds no latency. No PR-review reminder: the team does not review PRs (2026-12-11); `/git-pr` opens one PR per feature, never a stack, assigned to its author.
 
 Each workspace also gets `.claude/settings.local.json` with `autoMemoryDirectory` pointing at the project's memory, so personal auto-memory is no longer scattered (and lost) across worktree directories.
 
@@ -222,10 +220,6 @@ On each new review or comment from someone else (reviewers, Codex threads) you g
 - **Approved, checks pending** → waits for the next run. Never merges into `main`.
 
 The session reminders list the PRs ready to merge, the fix agents running and the reviews not yet handed to an agent. Files: state `~/.claude-workspaces/review-watch.json`, watcher log `~/.claude-workspaces/review-watch.log`, one agent's log and result `~/.claude-workspaces/autofix/<repo>-<n>.log` / `.json`. Tests: `python3 -m unittest scripts/test_ws_review_watch.py`.
-
-### Oversized PRs → stack (automatic in `/git-pr`)
-
-`/git-pr` measures the branch the way the repo's `pr-size-limit` check does (`scripts/ws-stack.py size`: `MAX_FILES`, `MAX_LINES`, `EXCLUDE_REGEX` read from `.github/workflows/pr-size-limit.yml`). Over the limit, the recap proposes layers (migrations and models → services and jobs → API → front, each with its tests); once validated, `ws-stack.py split <plan> --submit` builds one branch per layer (`<branch>-1-models`…) with git plumbing — never touching your worktree, index or branch — then opens them as a linked GitHub Stack with the official [`gh stack`](https://github.com/github/gh-stack) extension (`init` + `submit --auto --open`, from a throwaway worktree), and sets each PR's title, body and assignee. `ws-update.sh` installs the extension when `gh` is present. Merge with `gh stack merge <top PR> --yes --merge`, then check `git merge-base --is-ancestor <top sha> origin/develop`. Tests: `python3 -m unittest scripts/test_ws_stack.py`.
 
 ## Requirements
 
