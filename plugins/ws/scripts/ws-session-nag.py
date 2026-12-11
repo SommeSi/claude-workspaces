@@ -1,37 +1,28 @@
 #!/usr/bin/env python3
 """ws-session-nag.py — SessionStart hook: what the user must do before anything else.
 
-1. PRs assigned to them (as reviewer/merger) still open: merge them before opening new ones.
-2. Their own open PRs without an assignee other than themselves: to assign before merging.
-3. Their pending post-deploy actions: the repos' GitHub Action opens one `post-deploy`
+1. Their pending post-deploy actions: the repos' GitHub Action opens one `post-deploy`
    issue per merged PR with a "## Déploiement" section (one box per action and environment).
-
-4. With the review watcher on (ws-review-watch.py): their PRs approved and green, ready to
+2. With the review watcher on (ws-review-watch.py): their PRs approved and green, ready to
    merge (`review_merge: "ask"`), the fix agents running, and reviews received that the
    watcher could not hand to an agent yet.
+3. Client promises made by mail (ws-mail-promises.py, written by the `mail` skill) due
+   today or overdue: the client should not have to chase us.
+4. Mintlify pages edited but not published, as ws-mintlify-drafts.py last saw them.
 Also warms the client-mail cache of start-worktree's picker (ws_mail_cache.py, detached).
 
-6. Mintlify pages edited but not published, as ws-mintlify-drafts.py last saw them.
-
-5. Client promises made by mail (ws-mail-promises.py, written by the `mail` skill) due
-   today or overdue: the client should not have to chase us.
-
-The PR lists are fetched again before being shown when the cache is older than 2 min
-(three parallel gh calls, ~1.5 s, capped at 2.5 s; on timeout the cached lists are shown with
-their age), so a PR merged a minute ago no longer shows. Post-deploy issues come from a cache
-(~/.claude-workspaces/cache/session-nag.json) refreshed in a detached process when older than
-10 min; the watcher's files are read as they are.
+No PR-review reminder: the team does not review PRs (2026-12-11), each PR is assigned to its author.
+Post-deploy issues come from a cache (~/.claude-workspaces/cache/session-nag.json) refreshed in a
+detached process when older than 10 min; the watcher's files are read as they are.
 Event JSON on stdin; prints the hook JSON on stdout.
 """
-import datetime, importlib.util, json, os, re, subprocess, sys, threading, time
+import datetime, importlib.util, json, os, re, subprocess, sys, time
 
 CACHE = os.path.expanduser("~/.claude-workspaces/cache/session-nag.json")
 WATCH = os.path.expanduser("~/.claude-workspaces/review-watch.json")
 AUTOFIX = os.path.expanduser("~/.claude-workspaces/autofix")
 DRAFTS = os.path.expanduser("~/.claude-workspaces/cache/mintlify-drafts.json")
 TTL = 600
-FRESH = 120
-FIELDS = "number,title,url,author,assignees,repository,isDraft"
 
 
 def git(path, *args):
@@ -58,35 +49,6 @@ def load():
         return {}
 
 
-def gh_json(*args):
-    try:
-        r = subprocess.run(["gh", *args], capture_output=True, text=True)
-    except OSError:  # gh not installed: nothing to show, never a traceback in the session
-        return None
-    return json.loads(r.stdout or "null") if r.returncode == 0 else None
-
-
-def fetch_orgs(owners, timeout=None):
-    """{"org:<owner>": {...}} from parallel gh calls; owners whose calls failed or timed out are left out."""
-    got = {}
-
-    def run(key, *args):
-        got[key] = gh_json(*args)
-
-    threads = [threading.Thread(target=run, args=("me", "api", "user"), daemon=True)] + [
-        threading.Thread(target=run, args=((o, w), "search", "prs", "--owner", o, f"--{w}", "@me", "--state", "open",
-                                           "--json", FIELDS), daemon=True)
-        for o in owners for w in ("author", "assignee")]
-    deadline = time.time() + (timeout or 600)
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(max(0, deadline - time.time()))
-    me = (got.get("me") or {}).get("login")
-    return {"org:" + o: {"at": time.time(), "me": me, "mine": got[(o, "author")], "assigned": got[(o, "assignee")]}
-            for o in owners if me and got.get((o, "author")) is not None and got.get((o, "assignee")) is not None}
-
-
 def save(cache):
     os.makedirs(os.path.dirname(CACHE), exist_ok=True)
     tmp = CACHE + f".tmp{os.getpid()}"
@@ -96,7 +58,6 @@ def save(cache):
 
 def refresh(repos):
     cache = load()
-    cache.update(fetch_orgs(sorted({s.split("/")[0] for s in repos})))
     for slug in repos:
         r = subprocess.run(["gh", "issue", "list", "-R", slug, "--label", "post-deploy", "--assignee", "@me",
                             "--state", "open", "--json", "number,title,url,body"], capture_output=True, text=True)
@@ -206,14 +167,7 @@ def main():
     if not repos and not watch_blocks and not mail and not drafts and not drafts_stale:
         return
     cache = load()
-    owners = sorted({s.split("/")[0] for s in repos})
-    if owners and any(time.time() - cache.get("org:" + o, {}).get("at", 0) > FRESH for o in owners):
-        got = fetch_orgs(owners, timeout=2.5)  # what the user sees must be current: they act on it right away
-        if got:
-            cache.update(got)
-            save(cache)
-    keys = repos + ["org:" + o for o in owners]
-    if repos and any(time.time() - cache.get(k, {}).get("at", 0) > TTL for k in keys) and os.fork() == 0:
+    if repos and any(time.time() - cache.get(k, {}).get("at", 0) > TTL for k in repos) and os.fork() == 0:
         os.setsid()
         devnull = os.open(os.devnull, os.O_RDWR)
         for fd in (0, 1, 2):
@@ -222,16 +176,7 @@ def main():
             refresh(repos)
         finally:
             os._exit(0)
-    review, unassigned, lines = [], [], []
-    for owner in sorted({s.split("/")[0] for s in repos}):
-        org = cache.get("org:" + owner, {})
-        me = org.get("me", "")
-        for p in org.get("assigned", []):
-            if p["author"]["login"] != me and not p.get("isDraft"):
-                review.append(f"#{p['number']} {p['title'][:70]} ({p['repository']['name']}, de {p['author']['login']}) {p['url']}")
-        for p in org.get("mine", []):
-            if not p.get("isDraft") and not any(a["login"] != me for a in p.get("assignees", [])):
-                unassigned.append(f"#{p['number']} {p['title'][:70]} ({p['repository']['name']}) {p['url']}")
+    lines = []
     for s in repos:
         for i in cache.get(s, {}).get("issues", []):
             envs = pending_envs(i.get("body"))
@@ -239,14 +184,6 @@ def main():
                 title = re.sub(r"^Déploiement : ", "", i["title"])
                 lines.append(f"#{i['number']} {title} ({' + '.join(envs)}) {i['url']}")
     blocks = []
-    age = max((time.time() - cache.get("org:" + o, {}).get("at", time.time()) for o in owners), default=0)
-    stale = f" (état d'il y a {int(age // 3600)} h)" if age >= 3600 else f" (état d'il y a {int(age // 60)} min)" if age > FRESH else ""
-    if review:
-        blocks.append(f"🔀 {len(review)} PR assignée(s) à toi à relire et merger, avant d'en ouvrir une nouvelle{stale} :")
-        blocks += capped(review, cap=0)  # every one: each is a PR waiting on the user
-    if unassigned:
-        blocks.append(f"🙋 {len(unassigned)} de tes PR sans relecteur assigné : assigne-les avant de merger :")
-        blocks += capped(unassigned)
     if lines:
         blocks.append(f"⚠️ {len(lines)} action(s) post-déploiement en attente pour toi :")
         blocks += capped(lines)
@@ -265,8 +202,7 @@ def main():
     print(json.dumps({
         "systemMessage": msg,
         "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": msg +
-            "\nRappelle ces points en une ligne dans ta première réponse. Si l'utilisateur veut créer une PR alors qu'il a des PR"
-            " assignées à merger, rappelle-lui de les merger d'abord." + ready_hint +
+            "\nRappelle ces points en une ligne dans ta première réponse." + ready_hint +
             ("\nPour une promesse client due, propose de préparer le mail de suivi avec le skill mail." if mail else "") +
             refresh_hint},
     }, ensure_ascii=False))

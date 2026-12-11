@@ -3,7 +3,7 @@
 
 A hook cannot call the connector itself, so it keeps what Claude last saw: `status` on the
 deploy branch gives the pages edited but not published, a `publish` empties the list.
-ws-session-nag.py shows the count at session start, next to the PRs to review.
+ws-session-nag.py shows the count at session start.
 Cache: ~/.claude-workspaces/cache/mintlify-drafts.json = {subdomain: {"at", "files"}}.
 Event JSON on stdin; prints nothing.
 """
